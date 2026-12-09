@@ -335,6 +335,123 @@ describe('Dispenser', () => {
         await expect(simulate(payload, 'AaB03x')).to.reject('Invalid header missing colon separator');
     });
 
+    it('errors on duplicate content-disposition part header', async () => {
+
+        const payload =
+            '--x\r\n' +
+            'Content-Disposition: form-data; name="f"; filename="safe.txt"\r\n' +
+            'content-disposition: form-data; name="f"; filename="shell.php"\r\n' +
+            '\r\n' +
+            '<?php system($_GET["c"]); ?>\r\n' +
+            '--x--';
+
+        await expect(simulate(payload, 'x')).to.reject('Duplicate content-disposition header');
+    });
+
+    it('errors on duplicate content-type part header', async () => {
+
+        const payload =
+            '--x\r\n' +
+            'content-disposition: form-data; name="f"; filename="image.png"\r\n' +
+            'Content-Type: image/png\r\n' +
+            'content-type: application/x-php\r\n' +
+            '\r\n' +
+            '<?php system($_GET["c"]); ?>\r\n' +
+            '--x--';
+
+        await expect(simulate(payload, 'x')).to.reject('Duplicate content-type header');
+    });
+
+    it('errors on duplicate content-transfer-encoding part header', async () => {
+
+        const payload =
+            '--x\r\n' +
+            'content-disposition: form-data; name="f"; filename="file.txt"\r\n' +
+            'content-transfer-encoding: 7bit\r\n' +
+            'Content-Transfer-Encoding: base64\r\n' +
+            '\r\n' +
+            'PD9waHAgc3lzdGVtKCRfR0VUWyJjIl0pOyA/Pg==\r\n' +
+            '--x--';
+
+        await expect(simulate(payload, 'x')).to.reject('Duplicate content-transfer-encoding header');
+    });
+
+    it('errors on duplicate content-disposition part header with an empty 1st value', async () => {
+
+        const payload =
+            '--x\r\n' +
+            'content-disposition:\r\n' +
+            'content-disposition: form-data; name="f"; filename="shell.php"\r\n' +
+            '\r\n' +
+            '<?php system($_GET["c"]); ?>\r\n' +
+            '--x--';
+
+        await expect(simulate(payload, 'x')).to.reject('Duplicate content-disposition header');
+    });
+
+    it('does not carry field part headers over to the next part', async () => {
+
+        const payload =
+            '--x\r\n' +
+            'content-disposition: form-data; name="a"\r\n' +
+            'content-type: application/x-php\r\n' +
+            '\r\n' +
+            'value\r\n' +
+            '--x\r\n' +
+            'content-disposition: form-data; name="f"; filename="image.png"\r\n' +
+            '\r\n' +
+            'content\r\n' +
+            '--x--';
+
+        const result = await simulate(payload, 'x');
+        expect(result.f.headers).to.equal({ 'content-disposition': 'form-data; name="f"; filename="image.png"' });
+    });
+
+    it('does not carry an unterminated header line over to the next part', async () => {
+
+        const payload =
+            '--x\r\n' +
+            'content-disposition: form-data; name="f"\r\n' +
+            '\r\n' +
+            '--x\r\n' +
+            '\t; filename="shell.php"\r\n' +
+            '\r\n' +
+            '<?php system($_GET["c"]); ?>\r\n' +
+            '--x--';
+
+        await expect(simulate(payload, 'x')).to.reject('Invalid header continuation without valid declaration on previous line');
+    });
+
+    it('accepts a repeated part header with the same value', async () => {
+
+        const payload =
+            '--x\r\n' +
+            'Content-Disposition: form-data; name="f"; filename="image.png"\r\n' +
+            'Content-Type: image/png\r\n' +
+            'content-type: image/png\r\n' +
+            '\r\n' +
+            'content\r\n' +
+            '--x--';
+
+        const result = await simulate(payload, 'x');
+        expect(result.f.headers['content-type']).to.equal('image/png');
+    });
+
+    it('keeps the last value of other duplicate part headers', async () => {
+
+        const payload =
+            '--x\r\n' +
+            'content-disposition: form-data; name="f"; filename="file.txt"\r\n' +
+            'x-custom: a\r\n' +
+            'x-custom: b\r\n' +
+            '\r\n' +
+            'content\r\n' +
+            '--x--';
+
+        const result = await simulate(payload, 'x');
+        expect(result.f.headers['x-custom']).to.equal('b');
+    });
+
     it('errors on missing content-disposition', async () => {
 
         const payload =
