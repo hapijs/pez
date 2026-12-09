@@ -48,6 +48,71 @@ describe('Dispenser', () => {
         fail(false);
     });
 
+    it('decodes multibyte characters split across chunks', async () => {
+
+        const payload = Buffer.from(
+            'pré\r\n' +
+            '--x\r\n' +
+            'content-disposition: form-data; name="field"\r\n' +
+            '\r\n' +
+            'été\r\n' +
+            '--x\r\n' +
+            'content-disposition: form-data; name="f"; filename="é.png"\r\n' +
+            '\r\n' +
+            'content\r\n' +
+            '--x--\r\n' +
+            'epilogué');
+
+        // Cut in the middle of every é
+
+        const chunks = [];
+        let start = 0;
+        for (let i = 0; i < payload.length; ++i) {
+            if (payload[i] === 0xc3) {
+                chunks.push(payload.subarray(start, i + 1));
+                start = i + 1;
+            }
+        }
+
+        chunks.push(payload.subarray(start));
+
+        const data = await simulate(chunks, 'x');
+        expect(data.preamble.value).to.equal('pré');
+        expect(data.field.value).to.equal('été');
+        expect(data.f.filename).to.equal('é.png');
+        expect(data.epilogue.value).to.equal('epilogué');
+    });
+
+    it('keeps truncated multibyte characters where they are', async () => {
+
+        const payload = Buffer.concat([
+            Buffer.from(
+                '--x\r\n' +
+                'content-disposition: form-data; name="field"\r\n' +
+                '\r\n' +
+                'a'),
+            Buffer.from([0xc3]),
+            Buffer.from(
+                '\r\n' +
+                '--x\r\n' +
+                'content-disposition: form-data; name="f"; filename="a.png"\r\n' +
+                'content-type: a'),
+            Buffer.from([0xc3]),
+            Buffer.from(
+                '\r\n' +
+                '\r\n' +
+                'content\r\n' +
+                '--x--\r\n' +
+                'epilogue'),
+            Buffer.from([0xc3])
+        ]);
+
+        const data = await simulate(payload, 'x');
+        expect(data.field.value).to.equal('a\ufffd');
+        expect(data.f.headers['content-type']).to.equal('a\ufffd');
+        expect(data.epilogue.value).to.equal('epilogue\ufffd');
+    });
+
     it('parses RFC1867 payload', async () => {
 
         const payload =
