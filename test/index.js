@@ -389,6 +389,85 @@ describe('Dispenser', () => {
         await expect(simulate(payload, 'x')).to.reject('Duplicate content-disposition header');
     });
 
+    it('errors on part header containing a LF without CR', async () => {
+
+        const payload =
+            '--x\r\n' +
+            'x-foo: bar\n' +
+            'content-disposition: form-data; name="f"; filename="safe.txt"\r\n' +
+            'content-disposition: form-data; name="f"; filename="shell.php"\r\n' +
+            '\r\n' +
+            '<?php system($_GET["c"]); ?>\r\n' +
+            '--x--';
+
+        await expect(simulate(payload, 'x')).to.reject('Invalid header');
+    });
+
+    it('errors on part header containing a CR without LF', async () => {
+
+        const payload =
+            '--x\r\n' +
+            'x-foo: bar\r' +
+            'content-disposition: form-data; name="f"; filename="safe.txt"\r\n' +
+            'content-disposition: form-data; name="f"; filename="shell.php"\r\n' +
+            '\r\n' +
+            '<?php system($_GET["c"]); ?>\r\n' +
+            '--x--';
+
+        await expect(simulate(payload, 'x')).to.reject('Invalid header');
+    });
+
+    it('errors on part header name with whitespace before the colon', async () => {
+
+        const payload =
+            '--x\r\n' +
+            'content-disposition : form-data; name="f"; filename="safe.txt"\r\n' +
+            'content-disposition: form-data; name="f"; filename="shell.php"\r\n' +
+            '\r\n' +
+            '<?php system($_GET["c"]); ?>\r\n' +
+            '--x--';
+
+        await expect(simulate(payload, 'x')).to.reject('Invalid header');
+    });
+
+    it('errors on part header name with whitespace inside', async () => {
+
+        const payload =
+            '--x\r\n' +
+            'x foo: bar\r\n' +
+            'content-disposition: form-data; name="f"; filename="shell.php"\r\n' +
+            '\r\n' +
+            '<?php system($_GET["c"]); ?>\r\n' +
+            '--x--';
+
+        await expect(simulate(payload, 'x')).to.reject('Invalid header');
+    });
+
+    it('errors on part header containing a NUL', async () => {
+
+        const payload =
+            '--x\r\n' +
+            'content-disposition: form-data; name="f"\0; filename="shell.php"\r\n' +
+            '\r\n' +
+            '<?php system($_GET["c"]); ?>\r\n' +
+            '--x--';
+
+        await expect(simulate(payload, 'x')).to.reject('Invalid header');
+    });
+
+    it('errors on part header name that is only a token once lowercased', async () => {
+
+        const payload =
+            '--x\r\n' +
+            'x-\u212Aey: v\r\n' +
+            'content-disposition: form-data; name="f"; filename="shell.php"\r\n' +
+            '\r\n' +
+            '<?php system($_GET["c"]); ?>\r\n' +
+            '--x--';
+
+        await expect(simulate(payload, 'x')).to.reject('Invalid header');
+    });
+
     it('does not carry field part headers over to the next part', async () => {
 
         const payload =
